@@ -1,11 +1,18 @@
 """跨模块业务链路 API：串联多个农事领域服务。"""
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Query
+from typing import Any
 
+from fastapi import APIRouter, Body, HTTPException, Query
+
+from app.patrol.service import PatrolNotFound, PatrolRuleRejected, patrol_service
 from app.services import SERVICES
 
 router = APIRouter(prefix="/api/business", tags=["跨模块业务"])
+
+
+def _patrol_rule_error(exc: PatrolRuleRejected) -> dict[str, Any]:
+    return {"ok": False, "code": exc.code, "message": exc.message, **(exc.extra or {})}
 
 
 @router.get("/field-soil/{field_id}")
@@ -129,3 +136,81 @@ def handover_freeze():
     if not svc:
         raise HTTPException(500, "handover 服务未就绪")
     return svc.freeze_incomplete()
+
+
+# ---------------------------------------------------------------------------
+# 巡水路径链路（与 /api/patrol/* 同一领域服务，提供跨模块风格别名）
+# ---------------------------------------------------------------------------
+@router.get("/patrol-route")
+def patrol_route(canal_id: str | None = Query(default=None)):
+    """巡水路径视图：已核路段、受阻点、可办理渠口。"""
+    return patrol_service.view(canal_id=canal_id)
+
+
+@router.get("/patrol-dashboard")
+def patrol_dashboard():
+    """田管进度 → 巡水待办看板（未完成巡点、欠复勘账、水单实际值）。"""
+    return patrol_service.dashboard()
+
+
+@router.get("/patrol-dispatches/{dispatch_ref}")
+def patrol_dispatch_detail(dispatch_ref: str):
+    """重新打开原派单：查原实际时刻与实放量。"""
+    try:
+        return patrol_service.dispatch_detail(dispatch_ref)
+    except PatrolNotFound as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@router.get("/patrol-orders/by-dispatch/{dispatch_ref}")
+def patrol_order_by_dispatch(dispatch_ref: str):
+    """按原派单反查实办水单。"""
+    try:
+        return patrol_service.order_by_dispatch(dispatch_ref)
+    except PatrolNotFound as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@router.post("/patrol-reports")
+def patrol_create_report(payload: dict[str, Any] = Body(...)):
+    """巡查补报 / 旧班观察重报（只追加，不改写放水）。"""
+    try:
+        return patrol_service.create_report(payload)
+    except PatrolRuleRejected as exc:
+        return _patrol_rule_error(exc)
+
+
+@router.post("/patrol-inspections")
+def patrol_create_inspection(payload: dict[str, Any] = Body(...)):
+    """独立核验：安全通行 + 阀门隔离。"""
+    try:
+        return patrol_service.create_inspection(payload, kind="inspection")
+    except PatrolRuleRejected as exc:
+        return _patrol_rule_error(exc)
+
+
+@router.post("/patrol-rechecks")
+def patrol_create_recheck(payload: dict[str, Any] = Body(...)):
+    """T2 复勘登记。"""
+    try:
+        return patrol_service.create_inspection(payload, kind="recheck")
+    except PatrolRuleRejected as exc:
+        return _patrol_rule_error(exc)
+
+
+@router.post("/patrol-gate-applications")
+def patrol_create_application(payload: dict[str, Any] = Body(...)):
+    """保留开闸申请（等待复勘统一安排）。"""
+    try:
+        return patrol_service.create_application(payload)
+    except PatrolRuleRejected as exc:
+        return _patrol_rule_error(exc)
+
+
+@router.post("/gate-openings")
+def patrol_open_gate(payload: dict[str, Any] = Body(...)):
+    """灌溉安排凭渠口巡水原派单提交开闸（幂等，回写田管进度）。"""
+    try:
+        return patrol_service.open_gate(payload)
+    except PatrolRuleRejected as exc:
+        return _patrol_rule_error(exc)

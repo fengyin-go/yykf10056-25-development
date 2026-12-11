@@ -222,7 +222,7 @@ async function fetchCrossData(endpoint: string) {
   try {
     const id = rows.value.length > 0 ? String(rows.value[0].id) : '1'
     let url = `/api/business/${endpoint}`
-    if (!endpoint.includes('dashboard') && !endpoint.includes('freeze') && !endpoint.includes('hold-plan')) {
+    if (!endpoint.includes('dashboard') && !endpoint.includes('freeze') && !endpoint.includes('hold-plan') && !endpoint.includes('patrol')) {
       url = `${url}/${id}`
     }
     const response = await request(url)

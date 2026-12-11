@@ -82,6 +82,10 @@ export const CROSS_MODULE_MAP: Record<string, Array<{ label: string; endpoint: s
     { label: '土壤检测匹配', endpoint: 'field-soil' },
     { label: '灌溉水源匹配', endpoint: 'field-water' },
   ],
+  irrigate: [
+    { label: '巡水路径视图（已核路段/受阻点/可办理渠口）', endpoint: 'patrol-route' },
+    { label: '巡水待办看板', endpoint: 'patrol-dashboard' },
+  ],
   seed: [
     { label: '种植计划关联', endpoint: 'seed-seaplan' },
   ],
@@ -104,6 +108,8 @@ export const CROSS_MODULE_MAP: Record<string, Array<{ label: string; endpoint: s
     { label: '计划阻塞检查', endpoint: 'change-hold-plan' },
   ],
   progress: [
+    { label: '巡水路径视图', endpoint: 'patrol-route' },
+    { label: '巡水待办看板', endpoint: 'patrol-dashboard' },
     { label: '全模块看板', endpoint: 'progress-dashboard' },
   ],
   handover: [

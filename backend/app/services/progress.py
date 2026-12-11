@@ -16,7 +16,12 @@ class ProgressService(BaseModuleService):
     NEGATIVE_ACTIONS = ["撤回记录"]
 
     def aggregate_all_modules(self) -> dict:
-        """进度看板 → 汇总所有模块状态：产出全模块农事看板快照。"""
+        """进度看板 → 汇总所有模块状态：产出全模块农事看板快照。
+
+        在通用模块汇总之外，额外嵌入巡水路径域的未完成巡点、欠复勘账与
+        水单实际值，让田管进度看板不只汇总待办数量，还能看到各田渠口的
+        待巡水段与开闸回写结果。
+        """
         from app.store import store
         module_names = store.module_names()
         summary = {}
@@ -30,6 +35,7 @@ class ProgressService(BaseModuleService):
             summary[name] = {"total": total, "pending": pending, "abnormal": abnormal}
             total_pending += pending
             total_abnormal += abnormal
+        patrol_block = self._patrol_dashboard_block()
         return {
             "ok": True,
             "modules": summary,
@@ -37,4 +43,17 @@ class ProgressService(BaseModuleService):
             "total_pending": total_pending,
             "total_abnormal": total_abnormal,
             "health": "良好" if total_abnormal == 0 else "需要关注" if total_abnormal < 5 else "风险警告",
+            "patrol": patrol_block,
+            "patrol_todos": (patrol_block or {}).get("patrol_todos", []),
+            "recheck_debts": (patrol_block or {}).get("recheck_debts", []),
         }
+
+    @staticmethod
+    def _patrol_dashboard_block() -> dict | None:
+        """惰性引入巡水领域服务，避免包导入期循环依赖；失败不影响原看板。"""
+        try:
+            from app.patrol.service import patrol_service
+
+            return patrol_service.dashboard()
+        except Exception:  # pragma: no cover - 巡水域不可用时的降级
+            return None

@@ -5,10 +5,13 @@
 """
 from __future__ import annotations
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.config import settings
+from app.patrol.service import PatrolNotFound, PatrolRuleRejected
+from app.patrol.store import store as patrol_store
 from app.routers import ROUTERS
 from app.store import store
 
@@ -22,6 +25,27 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.exception_handler(PatrolNotFound)
+async def patrol_not_found_handler(_request: Request, exc: PatrolNotFound) -> JSONResponse:
+    return JSONResponse(status_code=404, content={"ok": False, "message": str(exc)})
+
+
+@app.exception_handler(PatrolRuleRejected)
+async def patrol_rule_handler(_request: Request, exc: PatrolRuleRejected) -> JSONResponse:
+    # 业务规则失败沿用工作台统一信封：HTTP 200 + ok=false，便于脚本按体断言。
+    return JSONResponse(
+        status_code=200,
+        content={"ok": False, "code": exc.code, "message": exc.message, **(exc.extra or {})},
+    )
+
+
+@app.on_event("startup")
+def _sync_patrol_scenario_rows() -> None:
+    """通用模块种子就绪后，把巡水场景的进度/灌溉行补齐（幂等，只增不改）。"""
+    patrol_store.sync_legacy_rows()
+
+
 @app.get("/api/health")
 def health() -> dict[str, object]:
     """健康检查：确认服务已经监听、示例数据已经就绪。"""
@@ -34,7 +58,7 @@ def overview() -> dict[str, object]:
     return store.overview()
 
 
-# 资源路由含 /api/{module}，必须放在 health / overview 之后注册，
-# 否则固定路径会被动态路径抢先匹配。
+# 路由顺序在 app.routers.ROUTERS 中固定为：巡水专用 → 跨模块业务 → 通用资源，
+# 避免 /api/business/... 单段路径被 /api/{module}/{entry_id} 抢先匹配。
 for module in ROUTERS:
     app.include_router(module.router)
